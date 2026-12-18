@@ -5,7 +5,7 @@ import pandas as pd
 import config
 from config import (
     client,
-    MODEL_NAME,
+    MODEL_NAME2,
     ROUTER_SYSTEM_PROMPT,
     ANALYZE_SYSTEM_PROMPT,
     CHAT_SYSTEM_PROMPT,
@@ -15,8 +15,8 @@ from logger import log_to_csv
 
 # ดึงค่า Temperature จาก config.py (หากยังไม่ได้ตั้งใน config.py จะใช้ค่า Default ด้านหลังแทน)
 TEMP_ROUTER = getattr(config, "TEMP_ROUTER", 0.0)
-TEMP_ANALYZE = getattr(config, "TEMP_ANALYZE", 0.25)
-TEMP_CHAT = getattr(config, "TEMP_CHAT", 0.3)
+TEMP_ANALYZE = getattr(config, "TEMP_ANALYZE", 0.0)
+TEMP_CHAT = getattr(config, "TEMP_CHAT", 0.0)
 
 
 def get_history_for_row(idx: int, saved_turns: dict) -> list:
@@ -47,7 +47,7 @@ def run_single_prompt(user_input: str, history: list = None) -> dict:
     )
 
     res = client.chat.completions.create(
-        model=MODEL_NAME,
+        model=MODEL_NAME2,
         messages=router_messages,
         temperature=TEMP_ROUTER,
         response_format={"type": "json_object"},
@@ -104,7 +104,7 @@ def run_single_prompt(user_input: str, history: list = None) -> dict:
                     ]
                 )
                 analyze_res = client.chat.completions.create(
-                    model=MODEL_NAME,
+                    model=MODEL_NAME2,
                     messages=analysis_messages,
                     temperature=TEMP_ANALYZE,
                     timeout=15,
@@ -123,7 +123,7 @@ def run_single_prompt(user_input: str, history: list = None) -> dict:
                 + [{"role": "user", "content": user_input}]
             )
             chat_res = client.chat.completions.create(
-                model=MODEL_NAME,
+                model=MODEL_NAME2,
                 messages=chat_messages,
                 temperature=TEMP_CHAT,
             )

@@ -13,6 +13,7 @@ client = OpenAI(
 
 MODEL_NAME = "openrouter/free"
 MODEL_NAME1 = "nvidia/nemotron-3-ultra-550b-a55b:free"
+MODEL_NAME2 = "nvidia/nemotron-3.5-lightning:free"
 MAX_HISTORY = 10
 CSV_FILE = "test_logs.csv"
 
@@ -47,6 +48,6 @@ ANALYZE_SYSTEM_PROMPT = """คุณคือผู้ช่วย AI อัจ�
 CHAT_SYSTEM_PROMPT = "คุณคือผู้ช่วย AI อัจฉริยะ ตอบคำถามผู้ใช้อย่างสุภาพและเป็นธรรมชาติ"
 
 # แยก Temperature ตามหน้าที่ของแต่ละขั้นตอน
-ROUTER_TEMPERATURE = 0.0    # ต้องการความแม่นยำและโครงสร้าง JSON ที่แน่นอน
-JUDGE_TEMPERATURE = 0.0     # ต้องการเกณฑ์การตรวจที่คงที่ทุกรอบการทดสอบ
-RESPONSE_TEMPERATURE = 0.2  # ตอบตรงไปตรงมา ไม่แต่งข้อมูลเพิ่ม แต่ยังเป็นธรรมชาติ
+TEMP_ROUTER = 0.0    # ต้องการความแม่นยำและโครงสร้าง JSON ที่แน่นอน
+TEMP_ANALYZE = 0.25     # ต้องการเกณฑ์การตรวจที่คงที่ทุกรอบการทดสอบ
+TEMP_CHAT = 0.3  # ตอบตรงไปตรงมา ไม่แต่งข้อมูลเพิ่ม แต่ยังเป็นธรรมชาติ

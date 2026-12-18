@@ -49,26 +49,124 @@ def get_current_time_info():
         f"ค.ศ. {now.year} (พ.ศ. {year_be}) เวลา {now.strftime('%H:%M:%S')} น.]"
     )
 
-def get_stock_price(tickers):
+def get_stock_price(tickers, data_type="summary", period="1mo"):
+    """
+    ดึงข้อมูลหุ้นจาก yfinance ตามประเภทที่ต้องการ:
+    - summary: ราคาปัจจุบัน + ข้อมูลพื้นฐานสำคัญ (P/E, Market Cap, ปันผล, 52W High/Low)
+    - history: ราคาย้อนหลัง (สรุปราคาเปิด/ปิด/สูงสุด/ต่ำสุด และ % เปลี่ยนแปลงในช่วง period)
+    - analyst: ราคาเป้าหมายและคำแนะนำจากนักวิเคราะห์
+    - financials: รายได้และกำไรสุทธิล่าสุดจากงบการเงิน
+    - news: ข่าวล่าสุด 3 ข่าว
+    """
     if isinstance(tickers, str):
         tickers = [tickers]
-        
-    print(f"กำลังเรียกใช้ get_stock_price() ด้วย Tickers: {tickers}")
+
     results = []
-    
     for ticker in tickers:
         try:
             stock = yf.Ticker(ticker)
-            price = stock.info.get('currentPrice')
-            if price:
-                print(f"ดึงราคา {ticker} สำเร็จ: {price}")
-                results.append(f"- ราคาหุ้น {ticker.upper()} ล่าสุดคือ {price:.2f}")
-            else:
-                print(f"ไม่พบราคาหุ้น {ticker} ใน info")
-                results.append(f"- ไม่พบข้อมูลราคาหุ้น {ticker.upper()}")
+            info = stock.info or {}
+            name = info.get("shortName") or info.get("longName") or ticker.upper()
+            currency = info.get("currency", "")
+
+            if data_type == "summary":
+                price = info.get("currentPrice") or info.get("regularMarketPrice")
+                if not price:
+                    results.append(f"- ไม่พบข้อมูลหุ้น {ticker.upper()}")
+                    continue
+
+                mcap = info.get("marketCap")
+                mcap_str = f"{mcap:,.0f}" if mcap else "ไม่มีข้อมูล"
+                pe = info.get("trailingPE")
+                f_pe = info.get("forwardPE")
+                div_yield = info.get("dividendYield")
+                div_str = f"{div_yield * 100:.2f}%" if div_yield is not None else "ไม่มีข้อมูล"
+                high_52 = info.get("fiftyTwoWeekHigh")
+                low_52 = info.get("fiftyTwoWeekLow")
+                sector = info.get("sector", "ไม่มีข้อมูล")
+
+                results.append(
+                    f"- {name} ({ticker.upper()}) | กลุ่ม: {sector}\n"
+                    f"  • ราคาปัจจุบัน: {price:.2f} {currency}\n"
+                    f"  • กรอบ 52 สัปดาห์: {low_52} - {high_52} {currency}\n"
+                    f"  • Market Cap: {mcap_str} {currency}\n"
+                    f"  • P/E (Trailing / Forward): {pe or 'N/A'} / {f_pe or 'N/A'}\n"
+                    f"  • Dividend Yield: {div_str}"
+                )
+
+            elif data_type == "history":
+                hist = stock.history(period=period)
+                if hist.empty:
+                    results.append(f"- ไม่พบราคาย้อนหลังของ {ticker.upper()} ในช่วง {period}")
+                    continue
+
+                start_price = hist["Close"].iloc[0]
+                end_price = hist["Close"].iloc[-1]
+                change_pct = ((end_price - start_price) / start_price) * 100
+                max_price = hist["High"].max()
+                min_price = hist["Low"].min()
+
+                results.append(
+                    f"- สรุปราคาย้อนหลัง {name} ({ticker.upper()}) ช่วง {period}:\n"
+                    f"  • ราคาต้นช่วง -> ล่าสุด: {start_price:.2f} -> {end_price:.2f} {currency} ({change_pct:+.2f}%)\n"
+                    f"  • สูงสุด/ต่ำสุดในช่วง: {max_price:.2f} / {min_price:.2f} {currency}"
+                )
+
+            elif data_type == "analyst":
+                targets = stock.analyst_price_targets or {}
+                rec = stock.recommendations_summary
+                rec_text = "ไม่มีข้อมูล"
+                if rec is not None and not rec.empty:
+                    latest = rec.iloc[0]
+                    rec_text = (
+                        f"Strong Buy: {latest.get('strongBuy', 0)}, Buy: {latest.get('buy', 0)}, "
+                        f"Hold: {latest.get('hold', 0)}, Sell: {latest.get('sell', 0)}, "
+                        f"Strong Sell: {latest.get('strongSell', 0)}"
+                    )
+
+                results.append(
+                    f"- มุมมองนักวิเคราะห์ {name} ({ticker.upper()}):\n"
+                    f"  • ราคาปัจจุบัน: {targets.get('current', 'N/A')} | เป้าหมายเฉลี่ย: {targets.get('mean', 'N/A')} "
+                    f"(ต่ำสุด: {targets.get('low', 'N/A')} / สูงสุด: {targets.get('high', 'N/A')})\n"
+                    f"  • คำแนะนำล่าสุด: {rec_text}"
+                )
+
+            elif data_type == "financials":
+                fin = stock.quarterly_income_stmt
+                if fin is None or fin.empty:
+                    results.append(f"- ไม่พบงบการเงินรายไตรมาสของ {ticker.upper()}")
+                    continue
+
+                latest_col = fin.columns[0]
+                date_str = latest_col.strftime("%Y-%m-%d")
+                rev = fin.loc["Total Revenue", latest_col] if "Total Revenue" in fin.index else None
+                net_inc = fin.loc["Net Income", latest_col] if "Net Income" in fin.index else None
+
+                rev_str = f"{rev:,.0f}" if rev is not None else "ไม่มีข้อมูล"
+                net_str = f"{net_inc:,.0f}" if net_inc is not None else "ไม่มีข้อมูล"
+
+                results.append(
+                    f"- งบการเงินล่าสุด {name} ({ticker.upper()}) ณ วันที่ {date_str}:\n"
+                    f"  • รายได้รวม (Total Revenue): {rev_str} {currency}\n"
+                    f"  • กำไรสุทธิ (Net Income): {net_str} {currency}"
+                )
+
+            elif data_type == "news":
+                news_list = stock.news or []
+                if not news_list:
+                    results.append(f"- ไม่พบข่าวล่าสุดของ {ticker.upper()}")
+                    continue
+
+                news_lines = [f"- ข่าวล่าสุด {name} ({ticker.upper()}):"]
+                for item in news_list[:3]:
+                    content = item.get("content", item)
+                    title = content.get("title", "ไม่มีหัวข้อข่าว")
+                    news_lines.append(f"  • {title}")
+                results.append("\n".join(news_lines))
+
         except Exception as e:
             results.append(f"- ไม่สามารถดึงข้อมูลหุ้น {ticker.upper()} ได้ ({e})")
-            
+
     return "\n".join(results)
 
 def get_weather(cities):
