@@ -50,28 +50,75 @@ def run_chat():
 
         try:
             data = json.loads(raw_response)
-            reasoning = data.get("reasoning") or native_reasoning or "ไม่ได้ระบุเหตุผล"
+            json_reasoning = data.get("reasoning", "")
+            thinking_parts = [p for p in [native_reasoning.strip(), str(json_reasoning).strip()] if p]
+            reasoning = "\n---\n".join(thinking_parts) if thinking_parts else "ไม่ได้ระบุเหตุผล"
+
             tasks = data.get("tasks", [])
             need_analysis = data.get("need_analysis", False)
+            need_clarification = data.get("need_clarification", False)
+            clarification_prompt = data.get("clarification_prompt", "")
 
-            print(f"Tasks ที่ถอดได้จาก JSON: '{tasks}'")
+            print(f"Tasks ที่ถอดได้จาก JSON: '{tasks}' | Need Clarification: {need_clarification}")
 
             final_reply = ""
             combined_api_result = ""
+            log_status = "SUCCESS"
 
-            if tasks:
+            if need_clarification:
+                print("ตรวจพบความไม่แน่นอน -> กำลังถามกลับผู้ใช้")
+                clarify_messages = (
+                    [{"role": "system", "content": (
+                                f"{CHAT_SYSTEM_PROMPT}\n\n"
+                                "หน้าที่ของคุณในรอบนี้คือ 'ถามกลับผู้ใช้สั้นๆ อย่างสุภาพ' เพื่อเคลียร์ความไม่แน่นอนก่อนดำเนินการต่อ\n"
+                                "กติกา: ห้ามเดาคำตอบหรือสร้างตัวเลขราคา/สภาพอากาศขึ้นมาเอง "
+                                "ให้ระบุจุดที่ยังไม่ชัดเจนหรือขัดแย้ง และเสนอตัวเลือกที่ชัดเจนเพื่อให้ผู้ใช้ยืนยัน"
+                            )
+                    }]
+                    + messages_history[-MAX_HISTORY:]
+                    + [{"role": "user",
+                        "content": f"ข้อความผู้ใช้: {user_input}\nประเด็นที่ต้องถามกลับ: {clarification_prompt or reasoning}",}]
+                )
+                clarify_res = client.chat.completions.create(
+                    model=MODEL_NAME,
+                    messages=clarify_messages,
+                )
+                final_reply = clarify_res.choices[0].message.content
+                log_status = "CLARIFICATION"
+                print(f"AI: {final_reply}")
+
+            elif tasks:
                 api_results = []
 
                 for task in tasks:
-                    action = task.get("action")
-                    if action == "get_stock_price":
-                        tickers = task.get("tickers", [])
+                    action = task.get("action") or task.get("tool")
+                    args = task.get("arguments", {}) if isinstance(task.get("arguments"), dict) else {}
+
+                    if action in ["get_stock_price", "get_stock_info"]:
+                        # รองรับทั้ง "tickers", "symbol" หรือที่ซ้อนอยู่ใน "arguments"
+                        tickers = (
+                            task.get("tickers")
+                            or args.get("tickers")
+                            or args.get("symbol")
+                            or task.get("symbol")
+                        )
+                        if isinstance(tickers, str):
+                            tickers = [tickers]
                         print(f"ตรวจพบ Parameter 'ticker': {tickers}")
                         if tickers:
                             api_results.append(get_stock_price(tickers))
 
                     elif action == "get_weather":
-                        cities = task.get("cities") or task.get("city")
+                        # รองรับทั้ง "cities", "city", "location" หรือที่ซ้อนอยู่ใน "arguments"
+                        cities = (
+                            task.get("cities")
+                            or task.get("city")
+                            or args.get("cities")
+                            or args.get("city")
+                            or args.get("location")
+                        )
+                        if isinstance(cities, str):
+                            cities = [cities]
                         print(f"ตรวจพบ Parameter 'city': {cities}")
                         if cities:
                             api_results.append(get_weather(cities))

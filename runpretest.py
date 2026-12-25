@@ -67,10 +67,28 @@ def run_single_prompt(user_input: str, history: list = None) -> dict:
 
         tasks = data.get("tasks", [])
         need_analysis = data.get("need_analysis", False)
+        need_clarification = data.get("need_clarification", False)
+        clarification_prompt = data.get("clarification_prompt", "")
 
         actual_tools = []
         actual_args = []
         api_results = []
+
+        if need_clarification:
+            actual_action = "ถามกลับให้ User ชี้แจงคำถาม"
+            combined_api_result = ""
+            clarify_messages = (
+                [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\nหน้าที่ของคุณคือถามกลับผู้ใช้สั้นๆ อย่างสุภาพเพื่อเคลียร์ความไม่ชัดเจน ห้ามเดาคำตอบหรือสร้างตัวเลขเอง"}]
+                + history
+                + [{"role": "user", "content": f"ข้อความผู้ใช้: {user_input}\nประเด็นที่ต้องถามกลับ: {clarification_prompt or json_reasoning}"}]
+            )
+            clarify_res = client.chat.completions.create(
+                model=MODEL_NAME2,
+                messages=clarify_messages,
+                temperature=TEMP_CHAT,
+            )
+            final_reply = clarify_res.choices[0].message.content
+            log_to_csv(user_input, thinking_reasoning, [], False, "", final_reply, status="CLARIFICATION")
 
         if tasks:
             actual_action = "เรียก Tools"
